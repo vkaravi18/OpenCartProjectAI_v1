@@ -50,7 +50,13 @@ jobs:
       - name: 🎭 Install Playwright Browsers
         run: npx playwright install chromium
       - name: ⚙️ Create .env File
-        run: Copy-Item .env.example .env
+        run: |
+          Copy-Item .env.example .env
+          $webUrl = "${{ vars.WEB_APP_URL || 'https://awesomeqa.com/ui/' }}"
+          $content = Get-Content .env
+          $content = $content -replace '^WEB_APP_URL=.*', "WEB_APP_URL=$webUrl"
+          $content = $content -replace '^API_BASE_URL=.*', 'API_BASE_URL=http://127.0.0.1:6400'
+          $content | Set-Content .env
       - name: 🧪 Run Playwright Tests
         run: |
           $suite = "${{ github.event.inputs.test_suite || 'test:e2e' }}"
@@ -58,14 +64,29 @@ jobs:
           $mode = "${{ github.event.inputs.mode || 'headless' }}"
           $tag = $suite -replace 'test:', ''
           if ($tag -eq 'e2e') { $tag = 'end-to-end' }
-          if ($mode -eq 'headed') {
-            npx playwright test --grep "@$tag" --grep-invert "@db" --project=$browser --output=test-results --headed
-          } else {
-            npx playwright test --grep "@$tag" --grep-invert "@db" --project=$browser --output=test-results
+          $server = Start-Process -FilePath node -ArgumentList 'api/mock/fakeStoreMockServer.js' -PassThru -NoNewWindow
+          $exitCode = 1
+          try {
+            for ($i = 0; $i -lt 20; $i++) {
+              try {
+                Invoke-WebRequest -Uri 'http://127.0.0.1:6400/products' -UseBasicParsing -TimeoutSec 2 | Out-Null
+                break
+              } catch {
+                Start-Sleep -Milliseconds 500
+              }
+            }
+            if ($mode -eq 'headed') {
+              npx playwright test --grep "@$tag" --grep-invert "@db" --project=$browser --output=test-results --headed
+            } else {
+              npx playwright test --grep "@$tag" --grep-invert "@db" --project=$browser --output=test-results
+            }
+            $exitCode = $LASTEXITCODE
+          } finally {
+            Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
           }
+          exit $exitCode
         env:
           CI: "1"
-          WEB_APP_URL: ${{ vars.WEB_APP_URL || 'https://awesomeqa.com/ui/' }}
       - name: 📊 Upload Playwright HTML Report
         if: always()
         uses: actions/upload-artifact@v4
