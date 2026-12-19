@@ -57,6 +57,7 @@ jobs:
           $browser = "${{ github.event.inputs.browser || 'chromium' }}"
           $mode = "${{ github.event.inputs.mode || 'headless' }}"
           $tag = $suite -replace 'test:', ''
+          if ($tag -eq 'e2e') { $tag = 'end-to-end' }
           if ($mode -eq 'headed') {
             npx playwright test --grep "@$tag" --project=$browser --output=test-results --headed
           } else {
